@@ -48,7 +48,7 @@ def main() -> None:
         )
         sys.exit(1)
 
-    latest_season = current_target_season(date.today())  # noqa: DTZ011 (date, not datetime)
+    latest_season = current_target_season(date.today())
     print(f"Sanity check passed. Retraining on seasons {TRAIN_START_SEASON} through {latest_season}.")
 
     report = run(

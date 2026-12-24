@@ -16,7 +16,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "ruff>=0.4",
+    # Capped on purpose. CI installs the newest release that fits, so an open
+    # upper bound lets a ruff release turn the Lint step red with no change to
+    # this repo, which is how 0.17 broke it: that version started reporting a
+    # noqa directive naming a rule the project does not enable. Raise the cap
+    # deliberately, in a commit that also fixes whatever the new version finds.
+    "ruff>=0.17.8,<0.18",
 ]
 api = [
     "fastapi>=0.110",
