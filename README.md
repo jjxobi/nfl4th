@@ -30,18 +30,18 @@ and that gap is part of the point.
    split (train on earlier seasons, test on the most recent ones, no
    leakage):
    - An XGBoost baseline with coach as a categorical feature.
-   - A PyTorch model with a learned per-coach embedding, its situational
-     features normalized (raw scale varies wildly, season is ~2010-2024,
-     game seconds remaining is 0-3600) and trained in shuffled mini
-     batches rather than one full batch step per epoch.
-   - Averaging the two models' predicted probabilities (a simple ensemble,
-     no extra training) beats either model alone, see Results below.
+   - A PyTorch model with a learned per-coach embedding. It normalizes its
+     situational features, whose raw scales differ by orders of magnitude:
+     season runs 2010 to 2024, game seconds remaining runs 0 to 3600. It
+     trains in shuffled mini batches rather than one full batch step per
+     epoch.
+   - Averaging the two models' predicted probabilities beats either model
+     alone. That ensemble adds no extra training. See Results below.
    - A separate conversion model, trained on situation alone with no coach
      feature, predicts the odds a 4th down attempt succeeds if a team goes
      for it. Whether a conversion works is a property of the down, distance,
      and field position, not of who called the play, so this model is
-     deliberately situation-only rather than coach-specific like the two
-     above.
+     situation-only rather than coach-specific like the two above.
 4. **Cold start**: a coach's first 4th down decision as a head coach comes
    with zero track record, regardless of background. The two models handle
    this differently. The XGBoost model treats an unseen coach as a missing
@@ -53,23 +53,22 @@ and that gap is part of the point.
 5. **Analysis**: produces a per-coach tendency report comparing each
    coach's observed decision rate against a coach-agnostic situational
    baseline rate, blended by sample size using empirical Bayes shrinkage
-   (`weight = n / (n + k)`), so a coach's early decisions are shown
-   appropriately regressed toward the baseline rather than as noisy
-   extremes. The same report also carries each coach's real go-for-it
-   success rate: a raw observed rate with no shrinkage, since whether a
-   conversion works is treated as a property of the situation, not the
-   coach.
-6. **Findings**: aggregates situational go-for-it splits by distance,
-   conversion odds by distance from the conversion model, the league-wide
-   go-for-it rate trend by season, the top coaches by go-for-it rate
-   within each distance bucket (minimum sample size applied), and a
-   win-probability outcome breakdown by whether the team was trailing,
-   tied, or leading at the time, into `findings.json`, which powers the
-   findings page.
+   (`weight = n / (n + k)`), so the report regresses a coach's early
+   decisions toward the baseline instead of showing noisy extremes. The
+   same report also carries each coach's real go-for-it success rate: a raw
+   observed rate with no shrinkage, since whether a conversion works is
+   treated as a property of the situation, not the coach.
+6. **Findings**: writes five aggregations to `findings.json`, which powers
+   the findings page: situational go-for-it splits by distance, conversion
+   odds by distance from the conversion model, the league-wide go-for-it
+   rate trend by season, the top coaches by go-for-it rate within each
+   distance bucket, and a win-probability outcome breakdown by whether the
+   team was trailing, tied, or leading. The leaderboard applies a minimum
+   sample size.
 
 ## Results
 
-Validated against real nflverse data, not just synthetic test fixtures:
+Validated against real nflverse data, not synthetic test fixtures:
 trained on 2010-2023, held out the entire 2025 season as a test set the
 models never saw.
 
@@ -83,17 +82,16 @@ For context, always guessing the most common decision (usually punt, roughly
 55-65% of situations) would only get accuracy into the 50s or 60s, so both
 models are learning real situational signal, not just the majority class.
 
-The cold start story shows up in the tendency report as designed. A coach
-with only 15 decisions on record gets shrunk hard toward the situational
-baseline (`shrinkage_weight` around 0.6); a coach with 1,500+ decisions
-barely moves off their own observed rate (`shrinkage_weight` above 0.99).
+Shrinkage behaves as designed in the tendency report. A coach with only 15
+decisions on record gets shrunk hard toward the situational baseline
+(`shrinkage_weight` around 0.6); a coach with 1,500+ decisions barely moves
+off their own observed rate (`shrinkage_weight` above 0.99).
 
-Two things were tested and explicitly rejected along the way: adding the
-pregame point spread as a feature made no real difference (in-game context
-like score and time already dominates the decision), and the embedding
-model was initially badly undertrained on real data (46% accuracy, worse
-than random guessing) until its features were normalized, which is why
-that normalization step exists.
+The pregame point spread was tested as a feature and rejected: it made no
+measurable difference, because in-game context like score and time already
+dominates the decision. The embedding model was also undertrained on real
+data at first, at 46% accuracy, worse than random guessing, until its
+features were normalized, which is why that normalization step exists.
 
 ## Setup
 
@@ -112,8 +110,8 @@ py -3.11 -m venv .venv
 .venv/Scripts/python -m pytest
 ```
 
-All tests run against small synthetic fixtures, not live data, so they run
-fully offline in a few seconds.
+All tests use small synthetic fixtures rather than live data, so they run
+offline in a few seconds.
 
 ## Running the full pipeline
 
@@ -134,18 +132,27 @@ To reproduce the Results numbers above (train 2010-2023, test on 2025):
 .venv/Scripts/python scripts/run_pipeline.py --train-start 2010 --train-end 2024 --val-end 2025 --test-end 2026
 ```
 
-To regenerate the actual artifacts committed in `api/models/` (every
-season 2010-2025 used for training, matching the real data, no held-out
-val/test split, the same shape the weekly retrain workflow produces):
+To regenerate the artifacts committed in `api/models/`, run the retrain
+script. It picks the season window itself, 2010 through the current season
+with no held-out val/test split, and sanity checks the result before
+writing anything:
 
 ```bash
-.venv/Scripts/python scripts/run_pipeline.py --train-start 2010 --train-end 2026 --val-end 2026 --test-end 2026 --model-dir api/models
+.venv/Scripts/python scripts/retrain.py
+```
+
+The same thing through `run_pipeline.py` takes the season after the current
+one as every end flag, because `--train-end`, `--val-end`, and `--test-end`
+are all exclusive. For the 2026 season that means:
+
+```bash
+.venv/Scripts/python scripts/run_pipeline.py --train-start 2010 --train-end 2027 --val-end 2027 --test-end 2027 --model-dir api/models
 ```
 
 Passing no season flags at all uses `run_pipeline.py`'s defaults
 (`--train-end 2021`), which trains on a much smaller slice of seasons and
 would produce a `findings.json` with a truncated league trend, not the full
-2010-2025 span the committed artifacts actually have.
+span the committed artifacts have.
 
 ## Backend API
 
@@ -200,12 +207,12 @@ service, using the `render.yaml` blueprint at the repo root. Frontend
 deploys to [Netlify](https://netlify.com), using `frontend/netlify.toml`,
 with `frontend` set as the site's base directory.
 
-Model freshness is automatic: `.github/workflows/retrain.yml` runs every
+Model freshness is automatic: `.github/workflows/Retrain.yml` runs every
 Tuesday, retrains on all available seasons, and only commits the refreshed
 `api/models/` if a sanity check against a fixed historical holdout still
 clears a reasonable accuracy floor. A passing run's commit lands on `master`
-and both Render and Netlify redeploy on push, so no manual step is needed to
-keep coach tendencies current through the season.
+and both Render and Netlify redeploy on push, so coach tendencies stay
+current through the season with no manual step.
 
 GitHub disables a public repository's scheduled workflows after 60 days
 without repository activity, which an offseason of unchanged models would

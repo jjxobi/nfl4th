@@ -18,12 +18,12 @@ from nfl4th.pipeline import evaluate, run
 SANITY_CHECK_TRAIN_SEASONS = range(2010, 2025)
 SANITY_CHECK_HOLDOUT_SEASON = range(2025, 2026)
 
-# The real ensemble model scores 88.9% accuracy on a 2010-2024 train / 2025
-# test split (see README.md). 75% leaves generous room for normal
-# season-to-season variation while still catching a genuinely broken retrain:
-# the real bug fixed during phase 1 (unnormalized features) collapsed
-# accuracy to 46%, and always guessing the most common decision only gets
-# 55-65%.
+# The real ensemble model scores 90.0% accuracy on this exact split, and
+# 88.9% on the shorter 2010-2023 train window in README.md's Results section.
+# 75% leaves generous room for normal season-to-season variation while still
+# catching a genuinely broken retrain: the real bug fixed during phase 1
+# (unnormalized features) collapsed accuracy to 46%, and always guessing the
+# most common decision only gets 55-65%.
 SANITY_CHECK_ACCURACY_FLOOR = 0.75
 
 # A real, fully-played season has thousands of fourth-down decisions (see
