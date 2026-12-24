@@ -206,3 +206,14 @@ Tuesday, retrains on all available seasons, and only commits the refreshed
 clears a reasonable accuracy floor. A passing run's commit lands on `master`
 and both Render and Netlify redeploy on push, so no manual step is needed to
 keep coach tendencies current through the season.
+
+GitHub disables a public repository's scheduled workflows after 60 days
+without repository activity, which an offseason of unchanged models would
+otherwise trigger. The workflow guards against that by refreshing
+`.github/last-retrain.txt` on any run that has nothing else to commit and
+finds the newest commit more than 45 days old. It checks out using a
+`KEEPALIVE_PAT` repository secret so those pushes register as account
+activity, which a push authenticated with the default `GITHUB_TOKEN` may
+not. The secret wants a fine-grained token scoped to this repository alone
+with read and write access to contents, and the schedule depends on it
+being renewed before it expires.

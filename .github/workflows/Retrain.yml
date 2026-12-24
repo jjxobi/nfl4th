@@ -10,6 +10,16 @@ on:
 permissions:
   contents: write
 
+env:
+  # GitHub disables a public repository's scheduled workflows after 60 days
+  # without repository activity, and sends no notification when it does. The
+  # weekly retrain commits fresh models all season, which keeps the schedule
+  # alive, but an offseason retrain finds nothing to commit for months at a
+  # stretch. Once the newest commit is this old, record the run instead, so
+  # the gap never reaches 60 days. 45 leaves room for two missed Tuesdays.
+  KEEPALIVE_AFTER_DAYS: 45
+  KEEPALIVE_FILE: .github/last-retrain.txt
+
 jobs:
   retrain:
     runs-on: ubuntu-latest
@@ -19,6 +29,13 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A push authenticated with GITHUB_TOKEN may not count as the
+          # repository activity that resets the 60-day timer, which would
+          # make the keepalive below useless. A personal access token does
+          # count. Without the secret the workflow still runs and still
+          # pushes, it just loses that guarantee.
+          token: ${{ secrets.KEEPALIVE_PAT || github.token }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -32,12 +49,37 @@ jobs:
         run: python scripts/retrain.py
       - name: Commit and push updated models
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
           if git status --porcelain api/models | grep -q .; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
             git add api/models
             git commit -m "Refresh coach tendency models with the latest season data"
             git push
-          else
-            echo "No changes to api/models, nothing to commit."
+            exit 0
           fi
+
+          echo "No changes to api/models."
+
+          days_since_commit=$(( ( $(date -u +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          if [ "$days_since_commit" -lt "$KEEPALIVE_AFTER_DAYS" ]; then
+            echo "Newest commit is $days_since_commit days old, under the" \
+              "$KEEPALIVE_AFTER_DAYS day keepalive threshold. Nothing to commit."
+            exit 0
+          fi
+
+          echo "Newest commit is $days_since_commit days old. Recording this run" \
+            "so the Tuesday schedule stays enabled."
+          cat > "$KEEPALIVE_FILE" <<EOF
+          Retrain workflow keepalive, last refreshed $(date -u +%Y-%m-%d).
+
+          GitHub disables a public repository's scheduled workflows after 60 days
+          without repository activity. Through the NFL offseason the weekly retrain
+          in .github/workflows/Retrain.yml produces the same models week after week
+          and so commits nothing, so it refreshes the date above once the newest
+          commit passes $KEEPALIVE_AFTER_DAYS days old. That keeps the Tuesday schedule running into
+          the next season.
+          EOF
+          git add "$KEEPALIVE_FILE"
+          git commit -m "Record a retrain run to keep the weekly schedule enabled"
+          git push
